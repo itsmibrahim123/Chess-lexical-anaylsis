@@ -1,0 +1,11 @@
+.git
+.gitignore
+frontend/node_modules
+frontend/dist
+__pycache__
+*.pyc
+validator
+*.o
+parser.tab.c
+parser.tab.h
+lex.yy.c
