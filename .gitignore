@@ -9,3 +9,12 @@ parser.tab.h
 
 # macOS metadata
 .DS_Store
+
+# Frontend & Backend build/runtime artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+backend/__pycache__/
+*.pyc
+validator.exe
