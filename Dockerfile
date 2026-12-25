@@ -11,11 +11,11 @@ RUN apt-get update -qq \
 
 WORKDIR /app
 
-# Copy C/Flex/Bison compiler sources and build
-COPY Makefile lexer.l parser.y board.h board.c trace.h trace.c main.c ./
-COPY tests ./tests
-RUN sed -i 's/\r$//' tests/run_tests.sh \
-    && chmod +x tests/run_tests.sh \
+# Copy C/Flex/Bison compiler sources, build, and run all 25 baseline tests
+COPY Makefile ./
+COPY compiler ./compiler
+RUN sed -i 's/\r$//' compiler/tests/run_tests.sh \
+    && chmod +x compiler/tests/run_tests.sh \
     && make clean \
     && make \
     && make test
@@ -31,7 +31,7 @@ RUN useradd --create-home --shell /bin/sh appuser \
     && chown -R appuser:appuser /app
 USER appuser
 
-ENV VALIDATOR_BIN=/app/validator
+ENV VALIDATOR_BIN=/app/compiler/validator
 
 EXPOSE 8000
 

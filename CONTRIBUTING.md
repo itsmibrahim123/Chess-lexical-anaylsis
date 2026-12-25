@@ -21,7 +21,7 @@ Thank you for your interest in contributing to **Chess//CC**. Please read this g
 ```sh
 docker build -t chess-cc-backend:latest .
 ```
-The `Dockerfile` compiles the C/Flex/Bison binary with `-Wall -Wextra -std=c99` and executes all 25 tests in `tests/run_tests.sh` during the build.
+The `Dockerfile` compiles the C/Flex/Bison binary with `-Wall -Wextra -std=c99` and executes all 25 tests in `compiler/tests/run_tests.sh` during the build.
 
 ### Verify the Frontend
 ```sh
@@ -56,8 +56,8 @@ This repository follows [Conventional Commits](https://www.conventionalcommits.o
 
 ## Pull Request Checklist
 
-- [ ] All 25 tests in `tests/run_tests.sh` pass (`make test` or `docker build`)
+- [ ] All 25 tests in `compiler/tests/run_tests.sh` pass (`make test` or `docker build`)
 - [ ] Zero C compiler warnings and zero Bison grammar conflicts
 - [ ] `cd frontend && npm run build` passes with zero TypeScript/Vite errors
-- [ ] Any new compiler JSON trace fields are documented in `DEPLOYMENT.md` and typed in `frontend/src/types/compiler.ts`
+- [ ] Any new compiler JSON trace fields are documented in `docs/DEPLOYMENT.md` and typed in `frontend/src/types/compiler.ts`
 - [ ] Commits follow Conventional Commits format

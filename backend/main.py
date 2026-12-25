@@ -21,8 +21,11 @@ def resolve_validator_bin() -> Path:
     if env_bin:
         return Path(env_bin)
     candidates = [
+        REPO_ROOT / "compiler" / "validator",
+        REPO_ROOT / "compiler" / "validator.exe",
         REPO_ROOT / "validator",
         REPO_ROOT / "validator.exe",
+        Path("/app/compiler/validator"),
         Path("/app/validator"),
     ]
     for path in candidates:
