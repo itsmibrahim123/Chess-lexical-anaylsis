@@ -35,3 +35,10 @@ make clean
 ## Scope Notes
 - **Supported**: Pawn and piece moves, captures (`x`), file/rank disambiguation (`Nbd7`, `R1h2`, `R3h3`), castling (`O-O`, `O-O-O`), pawn promotion (`=Q`, `=R`, `=B`, `=N`), check/checkmate markers (`+`, `#`), game results (`1-0`, `0-1`, `1/2-1/2`, `*`), turn-number validation, ASCII board output after each turn, and line-numbered error reporting (stopping at the first error).
 - **Out of Scope** (per proposal): Check detection / pins, en passant, draw rules, PGN tag pairs, comments, and variations.
+
+## Chess//CC Web Environment
+This repository also includes **Chess//CC**, an interactive web workspace built on top of the C/Flex/Bison compiler:
+- `trace.h` / `trace.c` — Optional `--json` structured execution trace mode (`./validator --json`) capturing Flex tokens, Bison reductions, semantic checks, and board states without changing default CLI behavior.
+- `backend/` & `Dockerfile` — FastAPI compiler execution service.
+- `frontend/` — React + Vite + TypeScript + Tailwind CSS terminal-native compiler visualization workspace.
+- See `DEPLOYMENT.md` for local Docker + Vite setup and Render / Vercel deployment instructions.
