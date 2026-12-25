@@ -1,9 +1,26 @@
 #include "board.h"
+#include "trace.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static void add_check(TraceMove *tm, const char *name, int passed, const char *detail) {
+    if (tm == NULL || tm->check_count >= TRACE_MAX_CHECKS) {
+        return;
+    }
+    TraceSemCheck *c = &tm->checks[tm->check_count++];
+    snprintf(c->name, sizeof(c->name), "%s", name);
+    c->passed = passed ? 1 : 0;
+    snprintf(c->detail, sizeof(c->detail), "%s", detail);
+}
+
+static void coord_to_square(int row, int col, char out[3]) {
+    out[0] = (char)('a' + col);
+    out[1] = (char)('0' + (BOARD_SIZE - row));
+    out[2] = '\0';
+}
 
 static const char *side_name(Side side) {
     return (side == SIDE_WHITE) ? "White" : "Black";
@@ -239,8 +256,12 @@ static int parse_san_move(const char *s, ParsedMove *out,
     return 1;
 }
 
-int board_apply_move(Board *board, Side side, const char *move_text,
-                     char *err_buf, size_t err_size) {
+int board_apply_move_traced(Board *board, Side side, int turn,
+                            const char *move_text,
+                            int token_id, int line, int col,
+                            int offset, int length,
+                            int *out_move_id,
+                            char *err_buf, size_t err_size) {
     ParsedMove mv;
     char target_sq;
     int promo_row;
@@ -249,10 +270,52 @@ int board_apply_move(Board *board, Side side, const char *move_text,
     int src_row = -1;
     int src_col = -1;
     char placed_piece;
+    TraceMove tm;
+    char detail[192];
+
+    if (out_move_id != NULL) {
+        *out_move_id = -1;
+    }
+
+    memset(&tm, 0, sizeof(tm));
+    tm.move_id = -1;
+    tm.turn = turn;
+    tm.side = side;
+    snprintf(tm.notation, sizeof(tm.notation), "%s", move_text);
+    tm.is_castle = 0;
+    tm.disamb_file = -1;
+    tm.disamb_rank = -1;
+    tm.board_before = *board;
+    tm.board_after = *board;
+    tm.token_id = token_id;
+    tm.line = line;
+    tm.col = col;
+    tm.offset = offset;
+    tm.length = length;
 
     if (!parse_san_move(move_text, &mv, err_buf, err_size)) {
+        add_check(&tm, "SAN_PARSE", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
+
+    tm.piece = mv.piece;
+    tm.disamb_file = mv.disamb_file;
+    tm.disamb_rank = mv.disamb_rank;
+    tm.is_capture = mv.is_capture;
+    tm.promotion = mv.promo;
+    snprintf(tm.to_sq, sizeof(tm.to_sq), "%s", mv.dst_sq);
+
+    snprintf(detail, sizeof(detail), "piece=%s, dst=%s, capture=%s%s%c",
+             piece_name(mv.piece), mv.dst_sq,
+             mv.is_capture ? "yes" : "no",
+             mv.promo ? ", promo=" : "",
+             mv.promo ? mv.promo : '\0');
+    add_check(&tm, "SAN_PARSE", 1, detail);
 
     /* Validate target occupancy vs capture marker */
     target_sq = board->grid[mv.dst_row][mv.dst_col];
@@ -260,20 +323,45 @@ int board_apply_move(Board *board, Side side, const char *move_text,
         snprintf(err_buf, err_size,
                  "illegal move '%s': square %s is occupied by %s's own piece",
                  move_text, mv.dst_sq, side_name(side));
+        add_check(&tm, "TARGET_OCCUPANCY", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
     if (mv.is_capture && target_sq == '.') {
         snprintf(err_buf, err_size,
                  "illegal move '%s': no opposing piece to capture on %s",
                  move_text, mv.dst_sq);
+        add_check(&tm, "TARGET_OCCUPANCY", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
     if (!mv.is_capture && target_sq != '.') {
         snprintf(err_buf, err_size,
                  "illegal move '%s': square %s is occupied by an opposing piece (missing 'x')",
                  move_text, mv.dst_sq);
+        add_check(&tm, "TARGET_OCCUPANCY", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
+    if (mv.is_capture) {
+        tm.captured_piece = target_sq;
+        snprintf(detail, sizeof(detail), "opposing piece '%c' present on %s", target_sq, mv.dst_sq);
+    } else {
+        snprintf(detail, sizeof(detail), "destination square %s is empty", mv.dst_sq);
+    }
+    add_check(&tm, "TARGET_OCCUPANCY", 1, detail);
 
     /* Validate promotion rules */
     promo_row = (side == SIDE_WHITE) ? 0 : 7;
@@ -281,18 +369,38 @@ int board_apply_move(Board *board, Side side, const char *move_text,
         if (mv.piece != 'P') {
             snprintf(err_buf, err_size,
                      "illegal move '%s': only pawns can promote", move_text);
+            add_check(&tm, "PROMOTION_RULE", 0, err_buf);
+            snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+            if (trace_is_enabled()) {
+                int id = trace_record_move(&tm);
+                if (out_move_id != NULL) *out_move_id = id;
+            }
             return 0;
         }
         if (mv.dst_row != promo_row) {
             snprintf(err_buf, err_size,
                      "illegal move '%s': pawn can only promote on the last rank",
                      move_text);
+            add_check(&tm, "PROMOTION_RULE", 0, err_buf);
+            snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+            if (trace_is_enabled()) {
+                int id = trace_record_move(&tm);
+                if (out_move_id != NULL) *out_move_id = id;
+            }
             return 0;
         }
+        snprintf(detail, sizeof(detail), "pawn reaches last rank %s and promotes to %c", mv.dst_sq, mv.promo);
+        add_check(&tm, "PROMOTION_RULE", 1, detail);
     } else if (mv.piece == 'P' && mv.dst_row == promo_row) {
         snprintf(err_buf, err_size,
                  "illegal move '%s': pawn reaching %s must specify promotion",
                  move_text, mv.dst_sq);
+        add_check(&tm, "PROMOTION_RULE", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
 
@@ -311,6 +419,9 @@ int board_apply_move(Board *board, Side side, const char *move_text,
             }
             if (can_piece_reach(board, mv.piece, side, r, c,
                                 mv.dst_row, mv.dst_col, mv.is_capture)) {
+                if (tm.candidate_count < TRACE_MAX_CANDIDATES) {
+                    coord_to_square(r, c, tm.candidates[tm.candidate_count++]);
+                }
                 found_count++;
                 src_row = r;
                 src_col = c;
@@ -322,6 +433,12 @@ int board_apply_move(Board *board, Side side, const char *move_text,
         snprintf(err_buf, err_size,
                  "illegal move '%s': no %s %s can move to %s",
                  move_text, side_name(side), piece_name(mv.piece), mv.dst_sq);
+        add_check(&tm, "PIECE_RESOLUTION", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
     if (found_count > 1) {
@@ -329,8 +446,19 @@ int board_apply_move(Board *board, Side side, const char *move_text,
                  "ambiguous move '%s': %d %s %ss can reach %s",
                  move_text, found_count, side_name(side),
                  piece_name(mv.piece), mv.dst_sq);
+        add_check(&tm, "PIECE_RESOLUTION", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
+
+    coord_to_square(src_row, src_col, tm.from_sq);
+    snprintf(detail, sizeof(detail), "unique %s %s resolved at %s -> %s (path clear)",
+             side_name(side), piece_name(mv.piece), tm.from_sq, mv.dst_sq);
+    add_check(&tm, "PIECE_RESOLUTION", 1, detail);
 
     /* Apply move */
     placed_piece = (mv.promo != '\0') ? encode_piece(mv.promo, side)
@@ -349,11 +477,28 @@ int board_apply_move(Board *board, Side side, const char *move_text,
     mark_corner_if_touched(board, src_row, src_col);
     mark_corner_if_touched(board, mv.dst_row, mv.dst_col);
 
+    tm.board_after = *board;
+    tm.accepted = 1;
+    if (trace_is_enabled()) {
+        int id = trace_record_move(&tm);
+        if (out_move_id != NULL) *out_move_id = id;
+    }
+
     return 1;
 }
 
-int board_apply_castle(Board *board, Side side, const char *castle_text,
-                       char *err_buf, size_t err_size) {
+int board_apply_move(Board *board, Side side, const char *move_text,
+                     char *err_buf, size_t err_size) {
+    return board_apply_move_traced(board, side, 0, move_text,
+                                   -1, 0, 0, 0, 0, NULL, err_buf, err_size);
+}
+
+int board_apply_castle_traced(Board *board, Side side, int turn,
+                              const char *castle_text,
+                              int token_id, int line, int col,
+                              int offset, int length,
+                              int *out_move_id,
+                              char *err_buf, size_t err_size) {
     int kingside;
     int row = (side == SIDE_WHITE) ? 7 : 0;
     char king = encode_piece('K', side);
@@ -362,6 +507,29 @@ int board_apply_castle(Board *board, Side side, const char *castle_text,
                                           : board->black_king_moved;
     int rook_moved;
     int rook_col;
+    TraceMove tm;
+    char detail[192];
+
+    if (out_move_id != NULL) {
+        *out_move_id = -1;
+    }
+
+    memset(&tm, 0, sizeof(tm));
+    tm.move_id = -1;
+    tm.turn = turn;
+    tm.side = side;
+    snprintf(tm.notation, sizeof(tm.notation), "%s", castle_text);
+    tm.is_castle = 1;
+    tm.piece = 'K';
+    tm.disamb_file = -1;
+    tm.disamb_rank = -1;
+    tm.board_before = *board;
+    tm.board_after = *board;
+    tm.token_id = token_id;
+    tm.line = line;
+    tm.col = col;
+    tm.offset = offset;
+    tm.length = length;
 
     if (strcmp(castle_text, "O-O") == 0) {
         kingside = 1;
@@ -370,15 +538,38 @@ int board_apply_castle(Board *board, Side side, const char *castle_text,
     } else {
         snprintf(err_buf, err_size, "invalid castling notation '%s'",
                  castle_text);
+        add_check(&tm, "CASTLE_NOTATION", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
+
+    coord_to_square(row, 4, tm.from_sq);
+    coord_to_square(row, kingside ? 6 : 2, tm.to_sq);
+    coord_to_square(row, kingside ? 7 : 0, tm.rook_from);
+    coord_to_square(row, kingside ? 5 : 3, tm.rook_to);
+    snprintf(detail, sizeof(detail), "%s %s castling (%s->%s, rook %s->%s)",
+             side_name(side), kingside ? "kingside" : "queenside",
+             tm.from_sq, tm.to_sq, tm.rook_from, tm.rook_to);
+    add_check(&tm, "CASTLE_NOTATION", 1, detail);
 
     if (king_moved || board->grid[row][4] != king) {
         snprintf(err_buf, err_size,
                  "illegal castle '%s': %s king has already moved",
                  castle_text, side_name(side));
+        add_check(&tm, "KING_RIGHTS", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
+    snprintf(detail, sizeof(detail), "%s king on %s has not moved", side_name(side), tm.from_sq);
+    add_check(&tm, "KING_RIGHTS", 1, detail);
 
     if (kingside) {
         rook_col = 7;
@@ -395,16 +586,32 @@ int board_apply_castle(Board *board, Side side, const char *castle_text,
                  "illegal castle '%s': %s %s rook is unavailable or has moved",
                  castle_text, side_name(side),
                  kingside ? "kingside" : "queenside");
+        add_check(&tm, "ROOK_RIGHTS", 0, err_buf);
+        snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+        if (trace_is_enabled()) {
+            int id = trace_record_move(&tm);
+            if (out_move_id != NULL) *out_move_id = id;
+        }
         return 0;
     }
+    snprintf(detail, sizeof(detail), "%s %s rook on %s has not moved",
+             side_name(side), kingside ? "kingside" : "queenside", tm.rook_from);
+    add_check(&tm, "ROOK_RIGHTS", 1, detail);
 
     if (kingside) {
         if (board->grid[row][5] != '.' || board->grid[row][6] != '.') {
             snprintf(err_buf, err_size,
                      "illegal castle '%s': squares between king and rook are not empty",
                      castle_text);
+            add_check(&tm, "PATH_CLEAR", 0, err_buf);
+            snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+            if (trace_is_enabled()) {
+                int id = trace_record_move(&tm);
+                if (out_move_id != NULL) *out_move_id = id;
+            }
             return 0;
         }
+        add_check(&tm, "PATH_CLEAR", 1, "squares between king and kingside rook are empty");
         board->grid[row][4] = '.';
         board->grid[row][7] = '.';
         board->grid[row][6] = king;
@@ -415,8 +622,15 @@ int board_apply_castle(Board *board, Side side, const char *castle_text,
             snprintf(err_buf, err_size,
                      "illegal castle '%s': squares between king and rook are not empty",
                      castle_text);
+            add_check(&tm, "PATH_CLEAR", 0, err_buf);
+            snprintf(tm.error, sizeof(tm.error), "%s", err_buf);
+            if (trace_is_enabled()) {
+                int id = trace_record_move(&tm);
+                if (out_move_id != NULL) *out_move_id = id;
+            }
             return 0;
         }
+        add_check(&tm, "PATH_CLEAR", 1, "squares between king and queenside rook are empty");
         board->grid[row][4] = '.';
         board->grid[row][0] = '.';
         board->grid[row][2] = king;
@@ -439,5 +653,18 @@ int board_apply_castle(Board *board, Side side, const char *castle_text,
         }
     }
 
+    tm.board_after = *board;
+    tm.accepted = 1;
+    if (trace_is_enabled()) {
+        int id = trace_record_move(&tm);
+        if (out_move_id != NULL) *out_move_id = id;
+    }
+
     return 1;
+}
+
+int board_apply_castle(Board *board, Side side, const char *castle_text,
+                       char *err_buf, size_t err_size) {
+    return board_apply_castle_traced(board, side, 0, castle_text,
+                                     -1, 0, 0, 0, 0, NULL, err_buf, err_size);
 }
