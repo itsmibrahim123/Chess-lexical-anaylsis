@@ -1,0 +1,11 @@
+# Compiled binary and object files
+validator
+*.o
+
+# Generated Flex/Bison files
+lex.yy.c
+parser.tab.c
+parser.tab.h
+
+# macOS metadata
+.DS_Store

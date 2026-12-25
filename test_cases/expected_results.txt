@@ -1,0 +1,54 @@
+Chess Move Validator - TXT Test Cases and Expected Results
+Run from the project root after running `make`.
+
+VALID TEST CASES (expected exit code: 0)
+--------------------------------------------------------------------
+./validator test_cases/valid_01_scholars_mate.txt
+  Expected: Result: 1-0 (4 turns validated)
+
+./validator test_cases/valid_02_castling.txt
+  Expected: Result: 1/2-1/2 (8 turns validated)
+
+./validator test_cases/valid_03_disambiguation.txt
+  Expected: Game valid (8 turns validated)
+
+./validator test_cases/valid_04_promotion.txt
+  Expected: Result: * (8 turns validated)
+
+./validator test_cases/valid_05_italian_game.txt
+  Expected: Game valid (9 turns validated)
+
+INVALID TEST CASES (expected exit code: 1)
+--------------------------------------------------------------------
+./validator test_cases/invalid_01_wrong_move_number.txt
+  Expected: Line 4: expected move number 4, found 3
+
+./validator test_cases/invalid_02_lexical_error.txt
+  Expected: Line 2: lexical error: unexpected character '$'
+
+./validator test_cases/invalid_03_three_moves_in_turn.txt
+  Expected: Line 1: syntax error: unexpected token 'e6'
+
+./validator test_cases/invalid_04_missing_black_move.txt
+  Expected: Line 2: syntax error: unexpected token '2.'
+
+./validator test_cases/invalid_05_blocked_path.txt
+  Expected: Line 1: illegal move 'Ra3': no White rook can move to a3
+
+./validator test_cases/invalid_06_capture_own_piece.txt
+  Expected: Line 2: illegal move 'Qxd2': square d2 is occupied by White's own piece
+
+./validator test_cases/invalid_07_missing_capture_x.txt
+  Expected: Line 2: illegal move 'ed5': square d5 is occupied by an opposing piece (missing 'x')
+
+./validator test_cases/invalid_08_empty_capture.txt
+  Expected: Line 1: illegal move 'exd4': no opposing piece to capture on d4
+
+./validator test_cases/invalid_09_ambiguous_move.txt
+  Expected: Line 4: ambiguous move 'Nd7': 2 Black knights can reach d7
+
+./validator test_cases/invalid_10_illegal_castle.txt
+  Expected: Line 6: illegal castle 'O-O': White king has already moved
+
+./validator test_cases/invalid_11_missing_promotion.txt
+  Expected: Line 6: illegal move 'b8': pawn reaching b8 must specify promotion

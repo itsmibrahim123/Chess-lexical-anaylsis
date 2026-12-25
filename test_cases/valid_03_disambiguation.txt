@@ -1,0 +1,8 @@
+1. a4 a5
+2. h4 h5
+3. Ra3 g6
+4. R3h3 Bg7
+5. R1h2 Nf6
+6. d4 d5
+7. c4 e6
+8. Nc3 Nbd7
