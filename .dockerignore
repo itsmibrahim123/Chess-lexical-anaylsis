@@ -5,6 +5,8 @@ frontend/dist
 __pycache__
 *.pyc
 validator
+compiler/validator
+compiler/build
 *.o
 parser.tab.c
 parser.tab.h
