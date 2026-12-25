@@ -27,4 +27,19 @@ int board_apply_move(Board *board, Side side, const char *move_text,
 int board_apply_castle(Board *board, Side side, const char *castle_text,
                        char *err_buf, size_t err_size);
 
+struct TraceMove_fwd;
+
+int board_apply_move_traced(Board *board, Side side, int turn,
+                            const char *move_text,
+                            int token_id, int line, int col,
+                            int offset, int length,
+                            int *out_move_id,
+                            char *err_buf, size_t err_size);
+int board_apply_castle_traced(Board *board, Side side, int turn,
+                              const char *castle_text,
+                              int token_id, int line, int col,
+                              int offset, int length,
+                              int *out_move_id,
+                              char *err_buf, size_t err_size);
+
 #endif /* BOARD_H */
